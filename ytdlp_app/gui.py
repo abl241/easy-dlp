@@ -19,11 +19,15 @@ from typing import Any, Callable
 import customtkinter as ctk
 
 from . import __version__, thumbcache
+from . import uninstall as _uninstall
+from .cookies import CookieParseError, has_youtube_cookies, parse_cookies, write_cookies_file
 from .ui import (
     ACCENT, ACCENT_FILL, HOVER, MUTED, PANEL, ROW, SIDEBAR, SURFACE, TEXT, VIOLET,
     SearchField, SidebarPages, SmoothProgress, SourcePanel, Tooltip, ArtworkLabel,
     artwork_image, install_theme,
 )
+
+DANGER = ("#b42318", "#ff8a80")
 from .imports import parse_import_links
 from .jobs import CANCELLED, DONE, FAILED, Job, JobQueue, QUEUED, RUNNING
 from .metadata.parse import parse_youtube_track
@@ -324,6 +328,7 @@ class App(ctk.CTk):
         self._poll_msg_q()
         self._poll_scroll_bottom()
         self._ffmpeg_preflight()
+        self.after(600, self._maybe_prompt_cookies)
         modifier = "Command" if sys.platform == "darwin" else "Control"
         self.bind(f"<{modifier}-f>", self._focus_search)
         self.bind(f"<{modifier}-comma>", lambda _e: self.tabs.set("Settings"))
@@ -1309,6 +1314,76 @@ class App(ctk.CTk):
             fill="x", padx=10, pady=(8, 10),
         )
 
+    # ------------------------- Cookies --------------------------------------
+
+    def _open_cookie_paste_dialog(self, first_run: bool = False) -> None:
+        dialog = getattr(self, "_cookie_dialog", None)
+        if dialog is not None and dialog.winfo_exists():
+            dialog.lift()
+            dialog.focus_force()
+            return
+        self._cookie_dialog = _CookiePasteDialog(self, first_run=first_run)
+
+    def _maybe_prompt_cookies(self) -> None:
+        """Offer cookie setup once, on the first launch without cookies."""
+        if self.settings.get("cookies_prompted") or self.settings.get("cookies_path"):
+            return
+        self.settings.set("cookies_prompted", True)
+        self._open_cookie_paste_dialog(first_run=True)
+
+    def _save_pasted_cookies(self, text: str) -> str:
+        """Parse, save and select pasted cookies. Returns a status message."""
+        cookies = parse_cookies(text)
+        path = write_cookies_file(cookies, _config_dir() / "cookies.txt")
+        self.settings.set("cookies_path", str(path))
+        var = getattr(self, "_cookies_path_var", None)
+        if var is not None:
+            var.set(str(path))
+        noun = "cookie" if len(cookies) == 1 else "cookies"
+        message = f"Saved {len(cookies)} {noun} to {path.name}"
+        self._set_status(message)
+        return message
+
+    def _clear_cookies_path(self) -> None:
+        self.settings.set("cookies_path", "")
+        var = getattr(self, "_cookies_path_var", None)
+        if var is not None:
+            var.set("")
+        self._set_status("Cookies file cleared")
+
+    # ------------------------- Uninstall ------------------------------------
+
+    def _open_uninstall_dialog(self) -> None:
+        dialog = getattr(self, "_uninstall_dialog", None)
+        if dialog is not None and dialog.winfo_exists():
+            dialog.lift()
+            return
+        self._uninstall_dialog = _UninstallDialog(self)
+
+    def _run_uninstall(self, include_data: bool, trash=None) -> bool:
+        """Move easy-dlp's files to the Trash and quit. Returns False on failure."""
+        trash = trash or _uninstall.default_trash()
+        if trash is None:
+            return False
+        plan = _uninstall.plan_uninstall(include_data=include_data)
+        failures = _uninstall.run_uninstall(plan, trash)
+        if failures:
+            details = "\n".join(f"• {item.path}: {err}" for item, err in failures)
+            messagebox.showerror(
+                "Uninstall incomplete",
+                f"Not moved to the Trash:\n\n{details}",
+                parent=self,
+            )
+            return False
+        self._skip_settings_on_close = include_data
+        messagebox.showinfo(
+            "easy-dlp uninstalled",
+            "Moved to the Trash. Restore from the Trash to undo.\n\neasy-dlp will now quit.",
+            parent=self,
+        )
+        self._on_close()
+        return True
+
     # ------------------------- Settings tab ---------------------------------
 
     def _build_settings_tab(self, parent) -> None:
@@ -1353,16 +1428,30 @@ class App(ctk.CTk):
 
         # Cookies
         s_cookies = section("Cookies (optional)")
-        _path_row(s_cookies, "Cookies file:",
-                  self.settings.get("cookies_path"),
-                  lambda v: self.settings.set("cookies_path", v),
-                  kind="file",
-                  file_types=[("Cookies (Netscape)", "*.txt"),
-                              ("All files", "*.*")])
+        self._cookies_path_var = _path_row(
+            s_cookies, "Cookies file:",
+            self.settings.get("cookies_path"),
+            lambda v: self.settings.set("cookies_path", v),
+            kind="file",
+            file_types=[("Cookies (Netscape)", "*.txt"),
+                        ("All files", "*.*")])
+        cookie_row = ctk.CTkFrame(s_cookies, fg_color="transparent")
+        cookie_row.pack(fill="x", padx=10, pady=(0, 4))
+        ctk.CTkButton(
+            cookie_row, text="Paste cookies…", width=130,
+            command=self._open_cookie_paste_dialog,
+        ).pack(side="left", padx=(140, 6))
+        ctk.CTkButton(
+            cookie_row, text="Clear", width=70,
+            fg_color="transparent", border_width=0, text_color=TEXT, hover_color=HOVER,
+            command=self._clear_cookies_path,
+        ).pack(side="left")
         ctk.CTkLabel(
             s_cookies,
-            text=("Optional Netscape-format cookies file for age-restricted / "
-                  "member-only videos. See cookies.txt.example for instructions."),
+            text=("Optional, for age-restricted / member-only videos or when YouTube "
+                  "asks you to sign in. Export cookies from your browser, then use "
+                  "Paste cookies… to save them here, or choose an existing "
+                  "Netscape-format cookies.txt."),
             text_color=MUTED, wraplength=820, justify="left",
         ).pack(fill="x", padx=14, pady=(0, 8), anchor="w")
 
@@ -1518,6 +1607,21 @@ class App(ctk.CTk):
                       fg_color="transparent", border_width=0, text_color=TEXT, hover_color=HOVER).pack(
             fill="x", padx=10, pady=(10, 10),
         )
+
+        # Uninstall
+        s_uninstall = section("Uninstall")
+        ctk.CTkLabel(
+            s_uninstall,
+            text=("Moves the program, its Python/ffmpeg environment, and shortcuts "
+                  "to the Trash. Downloaded files are not affected."),
+            text_color=MUTED, wraplength=820, justify="left",
+        ).pack(fill="x", padx=14, pady=(8, 4), anchor="w")
+        ctk.CTkButton(
+            s_uninstall, text="Uninstall easy-dlp…", width=170,
+            fg_color="transparent", border_width=1, border_color=DANGER,
+            text_color=DANGER, hover_color=HOVER,
+            command=self._open_uninstall_dialog,
+        ).pack(anchor="w", padx=14, pady=(4, 12))
 
     # ------------------------- bottom panels --------------------------------
 
@@ -4723,13 +4827,15 @@ class App(ctk.CTk):
     def _on_close(self) -> None:
         if hasattr(self, "_audio_preview"):
             self._audio_preview.close()
-        try:
-            w = max(1080, int(self.winfo_width()))
-            h = max(720, int(self.winfo_height()))
-            self.settings.set("window_width", w)
-            self.settings.set("window_height", h)
-        except (TypeError, ValueError, Exception):  # noqa: BLE001
-            pass
+        # After an uninstall that removed settings, don't recreate them.
+        if not getattr(self, "_skip_settings_on_close", False):
+            try:
+                w = max(1080, int(self.winfo_width()))
+                h = max(720, int(self.winfo_height()))
+                self.settings.set("window_width", w)
+                self.settings.set("window_height", h)
+            except (TypeError, ValueError, Exception):  # noqa: BLE001
+                pass
         try:
             self.jobs.shutdown(wait=False)
         except Exception:  # noqa: BLE001
@@ -5626,6 +5732,186 @@ class _JobsPopout(ctk.CTkToplevel):
             self.app._active_popout = None
         else:
             self.app._recent_popout = None
+        self.destroy()
+
+
+class _UninstallDialog(ctk.CTkToplevel):
+    """Confirm what will be moved to the Trash before uninstalling."""
+
+    def __init__(self, app: "App") -> None:
+        super().__init__(app)
+        self.app = app
+        self.title("Uninstall easy-dlp")
+        self.transient(app)  # closing returns focus to the main window
+        self.geometry("600x440")
+        self.minsize(480, 360)
+        self.resizable(True, True)
+        self.trash = _uninstall.default_trash()
+
+        body = ctk.CTkFrame(self)
+        body.pack(fill="both", expand=True, padx=12, pady=12)
+
+        ctk.CTkLabel(
+            body, text="Uninstall easy-dlp?", anchor="w",
+            font=ctk.CTkFont(weight="bold"),
+        ).pack(fill="x")
+        ctk.CTkLabel(
+            body,
+            text="Moved to the Trash. Downloaded files are not affected.",
+            anchor="w", justify="left", text_color=MUTED, wraplength=560,
+        ).pack(fill="x", pady=(2, 8))
+
+        self.items_box = ctk.CTkTextbox(body, wrap="word")
+        self.items_box.pack(fill="both", expand=True)
+
+        self.include_data_var = ctk.BooleanVar(value=True)
+        ctk.CTkCheckBox(
+            body, text="Also remove settings, saved cookies and history",
+            variable=self.include_data_var, command=self._refresh,
+        ).pack(anchor="w", pady=(8, 6))
+
+        btn_row = ctk.CTkFrame(body, fg_color="transparent")
+        btn_row.pack(fill="x")
+        self.confirm_button = ctk.CTkButton(
+            btn_row, text="Move to Trash & Quit", width=170,
+            fg_color=DANGER, hover_color=("#912018", "#e57373"),
+            text_color=("#ffffff", "#1e2124"),
+            command=self._confirm,
+        )
+        self.confirm_button.pack(side="right")
+        ctk.CTkButton(
+            btn_row, text="Cancel", width=80,
+            fg_color="transparent", border_width=0, text_color=TEXT, hover_color=HOVER,
+            command=self.destroy,
+        ).pack(side="right", padx=(0, 6))
+
+        self.bind("<Escape>", lambda _e: self.destroy())
+        self._refresh()
+        self.after(100, self.lift)
+
+    def _refresh(self) -> None:
+        plan = _uninstall.plan_uninstall(include_data=bool(self.include_data_var.get()))
+        lines = [f"• {item.label}\n    {item.path}" for item in plan.items]
+        if not lines:
+            lines = ["Nothing to remove."]
+        lines += [f"\n{note}" for note in plan.notes]
+        if self.trash is None:
+            lines.append("\nAutomatic uninstall is macOS-only; delete these manually.")
+        self.items_box.configure(state="normal")
+        self.items_box.delete("1.0", "end")
+        self.items_box.insert("1.0", "\n".join(lines))
+        self.items_box.configure(state="disabled")
+        enabled = self.trash is not None and bool(plan.items)
+        self.confirm_button.configure(state="normal" if enabled else "disabled")
+
+    def _confirm(self) -> None:
+        include_data = bool(self.include_data_var.get())
+        self.destroy()
+        self.app._run_uninstall(include_data, trash=self.trash)
+
+
+class _CookiePasteDialog(ctk.CTkToplevel):
+    """Paste exported browser cookies; saves them as a private cookies.txt."""
+
+    def __init__(self, app: "App", first_run: bool = False) -> None:
+        super().__init__(app)
+        self.app = app
+        self.title("YouTube cookies (optional)" if first_run else "Paste cookies")
+        self.transient(app)  # closing returns focus to the main window
+        self.geometry("620x540")
+        self.minsize(460, 360)
+        self.resizable(True, True)
+
+        body = ctk.CTkFrame(self)
+        body.pack(fill="both", expand=True, padx=12, pady=12)
+
+        ctk.CTkLabel(
+            body, text="Paste exported cookies", anchor="w",
+            font=ctk.CTkFont(weight="bold"),
+        ).pack(fill="x")
+        ctk.CTkLabel(
+            body,
+            text=("Needed when YouTube responds with \"Sign in to confirm you're "
+                  "not a bot\", or for age-restricted and members-only videos."),
+            anchor="w", justify="left", text_color=MUTED, wraplength=580,
+        ).pack(fill="x", pady=(2, 6))
+        ctk.CTkLabel(
+            body,
+            text=("1. Install a cookie export extension: Get cookies.txt LOCALLY "
+                  "(Chrome, Edge) or cookies.txt (Firefox).\n"
+                  "2. Open youtube.com, signed in.\n"
+                  "3. Export cookies for youtube.com and copy the text "
+                  "(Netscape or JSON).\n"
+                  "4. Paste below and click Save cookies."),
+            anchor="w", justify="left", wraplength=580,
+        ).pack(fill="x", pady=(0, 8))
+
+        self.textbox = ctk.CTkTextbox(body, wrap="none")
+        self.textbox.pack(fill="both", expand=True)
+
+        self.message = ctk.CTkLabel(
+            body, text=("Stored only on this computer (readable by your user account). "
+                        + ("Skip for now and add later in Settings → Cookies."
+                           if first_run else "Treat cookies like a password.")),
+            anchor="w", justify="left", text_color=MUTED, wraplength=560,
+        )
+        self.message.pack(fill="x", pady=(6, 6))
+
+        btn_row = ctk.CTkFrame(body, fg_color="transparent")
+        btn_row.pack(fill="x")
+        ctk.CTkButton(
+            btn_row, text="Paste from clipboard", width=150,
+            fg_color="transparent", border_width=0, text_color=TEXT, hover_color=HOVER,
+            command=self._paste_clipboard,
+        ).pack(side="left")
+        self.save_button = ctk.CTkButton(
+            btn_row, text="Save cookies", width=120, command=self._save,
+        )
+        self.save_button.pack(side="right")
+        ctk.CTkButton(
+            btn_row, text="Not now" if first_run else "Cancel", width=80,
+            fg_color="transparent", border_width=0, text_color=TEXT, hover_color=HOVER,
+            command=self.destroy,
+        ).pack(side="right", padx=(0, 6))
+
+        self.bind("<Escape>", lambda _e: self.destroy())
+        self.after(100, self._focus)
+
+    def _focus(self) -> None:
+        self.lift()
+        self.textbox.focus_set()
+
+    def _paste_clipboard(self) -> None:
+        try:
+            text = self.app.clipboard_get()
+        except Exception:  # noqa: BLE001
+            self._show_error("The clipboard is empty.")
+            return
+        self.textbox.delete("1.0", "end")
+        self.textbox.insert("1.0", text)
+
+    def _show_error(self, text: str) -> None:
+        self.message.configure(text=text, text_color=("#b42318", "#ff8a80"))
+
+    def _save(self) -> None:
+        text = self.textbox.get("1.0", "end")
+        try:
+            cookies = parse_cookies(text)
+        except CookieParseError as exc:
+            self._show_error(str(exc))
+            return
+        if not has_youtube_cookies(cookies) and not messagebox.askyesno(
+            "No YouTube cookies",
+            "These cookies don't include youtube.com. They won't help with "
+            "YouTube sign-in prompts.\n\nSave them anyway?",
+            parent=self,
+        ):
+            return
+        try:
+            self.app._save_pasted_cookies(text)
+        except OSError as exc:
+            self._show_error(f"Could not save cookies: {exc}")
+            return
         self.destroy()
 
 

@@ -8,9 +8,10 @@
 #   1. Install a browser extension that exports cookies in "Netscape" format,
 #      e.g. "Get cookies.txt LOCALLY" (Chrome) or "cookies.txt" (Firefox).
 #   2. Log into YouTube in that browser.
-#   3. Export cookies for youtube.com and save them as `cookies.txt` (no .example).
-#   4. Either drop the file in this project root, OR point the app at it via
-#      the "Cookies file" field at the top of the window.
+#   3. Export cookies for youtube.com (Netscape or JSON format) and copy them.
+#   4. In easy-dlp, open Settings -> Cookies -> "Paste cookies..." and paste.
+#      The app writes a private cookies.txt for you. Or save the export as a
+#      file yourself and choose it with the "Cookies file" Browse button.
 #
 # This template file is checked in so it shows up in the repo. The real
 # cookies.txt is gitignored so you never accidentally commit credentials.

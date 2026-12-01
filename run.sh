@@ -1,20 +1,15 @@
 #!/usr/bin/env bash
-# One-command launcher for easy-dlp.
+# easy-dlp launcher.
 #
-#   ./run.sh                  - launch the app (sets everything up on first run)
-#   ./run.sh --setup          - set up / repair the environment without launching
-#   ./run.sh --update         - upgrade dependencies inside the environment
-#   ./run.sh --reset          - delete the environment and rebuild from scratch
-#   ./run.sh --doctor         - print diagnostics (Python, tkinter, ffmpeg, deps)
+#   ./run.sh            launch (runs setup first if needed)
+#   ./run.sh --setup    set up / repair without launching
+#   ./run.sh --update   upgrade packages
+#   ./run.sh --reset    delete .venv and rebuild
+#   ./run.sh --doctor   print diagnostics
 #
-# Nothing needs to be installed beforehand. Setup is safe to interrupt: the
-# next launch notices an unfinished install and picks up where it left off.
-#
-#   - Python: a private copy of Python 3.12 (with tkinter) is downloaded via
-#     uv into .tools/. If that is impossible (offline), an existing
-#     Python 3.10+ with tkinter is used instead.
-#   - ffmpeg: an existing ffmpeg is used if present; otherwise the bundled
-#     binary from the imageio-ffmpeg package is used automatically.
+# Setup is resumable. Python 3.12 (with tkinter) comes from uv into .tools/;
+# falls back to an installed Python 3.10+ with tkinter if uv is unavailable.
+# ffmpeg: system ffmpeg if present, else the imageio-ffmpeg binary.
 
 set -euo pipefail
 
@@ -34,10 +29,48 @@ PYTHON_VERSION="3.12"
 
 # Keep uv's downloads inside the project so deleting the folder uninstalls it.
 export UV_PYTHON_INSTALL_DIR="$TOOLS_DIR/python"
+export UV_CACHE_DIR="$TOOLS_DIR/cache"
 export UV_NO_MODIFY_PATH=1
 
-say()  { printf '\n==> %s\n' "$*"; }
-warn() { printf 'WARNING: %s\n' "$*" >&2; }
+TOTAL_STEPS=4
+say()  { printf '%s\n' "$*"; }
+warn() { printf 'warning: %s\n' "$*" >&2; }
+
+# Progress line: "[##########..........] 2/4 Python 3.12  12s"
+progress_line() {
+  local step=$1 label=$2 suffix=${3:-} width=20 filled completed=$1
+  # Count the current step as complete only once it is done or cached.
+  [[ "$suffix" == done* || "$suffix" == cached ]] || completed=$((step - 1))
+  filled=$(( completed * width / TOTAL_STEPS ))
+  printf '\r\033[K[%s%s] %d/%d %s %s' \
+    "$(printf '%*s' "$filled" '' | tr ' ' '#')" \
+    "$(printf '%*s' "$((width - filled))" '' | tr ' ' '.')" \
+    "$step" "$TOTAL_STEPS" "$label" "$suffix"
+}
+
+# run_step N LABEL CMD...  - run CMD quietly with a spinner; print its log on failure.
+run_step() {
+  local step=$1 label=$2; shift 2
+  local log; log="$(mktemp)"
+  local frames='|/-\' i=0 start=$SECONDS
+  "$@" >"$log" 2>&1 &
+  local pid=$!
+  if [[ -t 1 ]]; then
+    while kill -0 "$pid" 2>/dev/null; do
+      progress_line "$step" "$label" "${frames:$((i++ % 4)):1} $((SECONDS - start))s"
+      sleep 0.2
+    done
+  fi
+  if wait "$pid"; then
+    progress_line "$step" "$label" "done ($((SECONDS - start))s)"; printf '\n'
+    rm -f "$log"
+  else
+    progress_line "$step" "$label" "FAILED"; printf '\n\n'
+    tail -n 25 "$log" >&2
+    rm -f "$log"
+    return 1
+  fi
+}
 
 requirements_hash() {
   { cat requirements.txt; echo "python=$PYTHON_VERSION"; } | shasum -a 256 | cut -d' ' -f1
@@ -53,20 +86,22 @@ env_ready() {
   venv_has_tk && [[ -f "$READY_MARKER" ]] && [[ "$(cat "$READY_MARKER")" == "$(requirements_hash)" ]]
 }
 
-# --- uv (fast installer that can also fetch a known-good Python) ----------- #
-ensure_uv() {
-  [[ -x "$UV_BIN" ]] && return 0
-  command -v curl >/dev/null 2>&1 || return 1
-  say "Downloading the uv installer helper (one time)..."
+download_uv() {
   mkdir -p "$UV_DIR"
-  if curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR="$UV_DIR" INSTALLER_NO_MODIFY_PATH=1 sh >/dev/null; then
-    [[ -x "$UV_BIN" ]]
-  else
-    return 1
-  fi
+  curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR="$UV_DIR" INSTALLER_NO_MODIFY_PATH=1 sh
+  [[ -x "$UV_BIN" ]]
 }
 
-# --- Fallback: an existing Python with tkinter ---------------------------- #
+ensure_uv() {
+  if [[ -x "$UV_BIN" ]]; then
+    progress_line 1 "uv" "cached"; printf '\n'
+    return 0
+  fi
+  command -v curl >/dev/null 2>&1 || return 1
+  run_step 1 "uv" download_uv
+}
+
+# Fallback: an existing Python with tkinter.
 pick_system_python() {
   for candidate in python3.12 python3.13 python3.11 python3.10 python3; do
     if command -v "$candidate" >/dev/null 2>&1 &&
@@ -78,82 +113,72 @@ pick_system_python() {
   return 1
 }
 
+make_uv_venv() {
+  "$UV_BIN" python install --no-bin "$PYTHON_VERSION" &&
+    "$UV_BIN" venv --seed --managed-python --python "$PYTHON_VERSION" "$VENV_DIR"
+}
+
 create_venv() {
   rm -rf "$VENV_DIR"
   if ensure_uv; then
-    say "Getting Python $PYTHON_VERSION (one time, ~30 MB)..."
-    "$UV_BIN" python install --no-bin "$PYTHON_VERSION"
-    "$UV_BIN" venv --quiet --seed --managed-python --python "$PYTHON_VERSION" "$VENV_DIR"
-    return 0
+    run_step 2 "Python $PYTHON_VERSION" make_uv_venv
+    return
   fi
-  warn "Could not download uv; looking for an installed Python instead."
+  warn "uv download failed; falling back to an installed Python"
   local py
   if ! py="$(pick_system_python)"; then
-    cat >&2 <<EOF
-
-ERROR: Could not download Python, and no installed Python 3.10+ with tkinter
-was found. Check your internet connection and run setup again.
-
-If you prefer to install Python yourself:
-  macOS:          brew install python@3.12 python-tk@3.12
-  Debian/Ubuntu:  sudo apt install python3 python3-venv python3-tk
-EOF
+    printf '%s\n' \
+      "error: no Python 3.10+ with tkinter found and Python download failed." \
+      "Check the network connection and retry, or install Python manually:" \
+      "  macOS:          brew install python@3.12 python-tk@3.12" \
+      "  Debian/Ubuntu:  sudo apt install python3 python3-venv python3-tk" >&2
     return 1
   fi
-  say "Creating environment with $py..."
-  "$py" -m venv "$VENV_DIR"
+  run_step 2 "Python ($py)" "$py" -m venv "$VENV_DIR"
 }
 
-install_requirements() {
-  say "Installing easy-dlp's packages (first run takes a minute or two)..."
+pip_install() {
   if [[ -x "$UV_BIN" ]]; then
     "$UV_BIN" pip install --python "$PY_BIN" "$@" -r requirements.txt
   else
-    "$PY_BIN" -m pip install --quiet --upgrade pip
-    "$PY_BIN" -m pip install "$@" -r requirements.txt
+    "$PY_BIN" -m pip install --upgrade pip &&
+      "$PY_BIN" -m pip install "$@" -r requirements.txt
   fi
+}
+
+verify_imports() {
+  "$PY_BIN" -c "import tkinter, customtkinter, yt_dlp, PIL, mutagen, imageio_ffmpeg"
 }
 
 ensure_env() {
   env_ready && return 0
 
-  trap 'echo; echo "Setup was interrupted. Just open easy-dlp again to finish it."; exit 130' INT TERM
+  trap 'printf "\nSetup interrupted. Relaunch to resume.\n"; exit 130' INT TERM
+  say "easy-dlp setup ($PROJECT_ROOT)"
 
-  if ! venv_has_tk; then
-    if [[ -d "$VENV_DIR" ]]; then
-      say "Rebuilding an incomplete environment..."
-    else
-      say "First-time setup. This only happens once."
-    fi
-    create_venv
+  if venv_has_tk; then
+    if [[ -x "$UV_BIN" ]]; then progress_line 1 "uv" "cached"; printf '\n'; fi
+    progress_line 2 "Python" "cached"; printf '\n'
   else
-    say "Finishing setup..."
-  fi
-
-  if ! venv_has_tk; then
-    echo "ERROR: The Python environment is missing tkinter. Run ./run.sh --reset" >&2
-    return 1
+    create_venv
   fi
 
   rm -f "$READY_MARKER"
-  install_requirements
-  # Verify the important imports before declaring success.
-  "$PY_BIN" -c "import customtkinter, yt_dlp, PIL, mutagen" >/dev/null
+  run_step 3 "Packages" pip_install
+  run_step 4 "Verify" verify_imports
   requirements_hash > "$READY_MARKER"
   trap - INT TERM
-  say "Setup complete."
 }
 
 reset_env() {
-  say "Removing $VENV_DIR ..."
+  say "Removing $VENV_DIR"
   rm -rf "$VENV_DIR"
   ensure_env
 }
 
 update_deps() {
   ensure_env
-  install_requirements --upgrade
-  echo "Dependencies updated."
+  run_step 3 "Upgrade packages" pip_install --upgrade
 }
 
 doctor() {
@@ -182,7 +207,7 @@ case "$cmd" in
   --reset|reset)     reset_env ;;
   --doctor|doctor)   doctor ;;
   --help|-h|help)
-    sed -n '2,17p' "$0"
+    sed -n '2,12p' "$0"
     ;;
   launch|"")
     ensure_env

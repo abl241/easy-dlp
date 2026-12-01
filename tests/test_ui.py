@@ -11,7 +11,7 @@ from unittest.mock import patch, MagicMock
 import customtkinter as ctk
 from PIL import Image
 
-from ytdlp_app.gui import App, _ResultRow, _MusicTrackRow
+from ytdlp_app.gui import App, _CookiePasteDialog, _UninstallDialog, _ResultRow, _MusicTrackRow
 from ytdlp_app.jobs import Job, RUNNING, DONE
 from ytdlp_app.search import SearchResult
 from ytdlp_app.settings import Settings
@@ -23,7 +23,9 @@ class DesktopUI(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.temp = tempfile.TemporaryDirectory()
-        cls.app = App(Settings(Path(cls.temp.name) / 'settings.json'))
+        settings = Settings(Path(cls.temp.name) / 'settings.json')
+        settings.set('cookies_prompted', True)
+        cls.app = App(settings)
         cls.app.update()
         cls.errors = []
         cls.app.report_callback_exception = lambda *args: cls.errors.append(args)
@@ -45,6 +47,74 @@ class DesktopUI(unittest.TestCase):
         return SearchResult(url=f'https://www.youtube.com/watch?v=test{i}',
                             title='A long title ' * 12, uploader='Artist', duration_s=210,
                             view_count=None, upload_date=None, thumbnail_url=None, **kwargs)
+
+    def test_paste_cookies_saves_private_file_and_selects_it(self):
+        app = self.app
+        app.tabs.set('Settings')
+        with patch('ytdlp_app.gui._config_dir', return_value=Path(self.temp.name)):
+            app._open_cookie_paste_dialog()
+            dialog = app._cookie_dialog
+            self.assertIsInstance(dialog, _CookiePasteDialog)
+            app._open_cookie_paste_dialog()
+            self.assertIs(app._cookie_dialog, dialog)
+            dialog._save()
+            self.pump()
+            self.assertTrue(dialog.winfo_exists())
+            self.assertIn('Paste your exported cookies', dialog.message.cget('text'))
+            dialog.textbox.insert('1.0', '.youtube.com\tTRUE\t/\tTRUE\t1893456000\tSID\tabc')
+            dialog._save()
+            self.pump()
+        saved = Path(self.temp.name) / 'cookies.txt'
+        self.assertTrue(saved.is_file())
+        self.assertFalse(dialog.winfo_exists())
+        self.assertEqual(app.settings.get('cookies_path'), str(saved))
+        self.assertEqual(app._cookies_path_var.get(), str(saved))
+        app._clear_cookies_path()
+        self.assertEqual(app.settings.get('cookies_path'), '')
+        self.assertEqual(app._cookies_path_var.get(), '')
+
+    def test_cookie_prompt_shown_once_on_first_launch(self):
+        app = self.app
+        app.settings.set('cookies_prompted', False)
+        app.settings.set('cookies_path', '')
+        app._maybe_prompt_cookies()
+        self.pump()
+        dialog = app._cookie_dialog
+        self.assertTrue(dialog.winfo_exists())
+        self.assertIn('optional', dialog.title())
+        dialog.destroy()
+        self.pump()
+        app._maybe_prompt_cookies()
+        self.pump()
+        self.assertFalse(dialog.winfo_exists())
+        self.assertFalse(app._cookie_dialog.winfo_exists())
+        self.assertTrue(app.settings.get('cookies_prompted'))
+
+    def test_uninstall_dialog_lists_items_and_cancel_changes_nothing(self):
+        app = self.app
+        app.tabs.set('Settings')
+        app._open_uninstall_dialog()
+        dialog = app._uninstall_dialog
+        self.assertIsInstance(dialog, _UninstallDialog)
+        self.pump()
+        text = dialog.items_box.get('1.0', 'end')
+        self.assertIn('source code is kept', text)
+        with patch.object(app, '_run_uninstall') as run:
+            dialog.destroy()
+            self.pump()
+            run.assert_not_called()
+
+    def test_uninstall_failure_keeps_app_open(self):
+        app = self.app
+        fake_plan = MagicMock(items=[], notes=[], dev_checkout=True)
+        with patch('ytdlp_app.gui._uninstall.plan_uninstall', return_value=fake_plan), \
+                patch('ytdlp_app.gui._uninstall.run_uninstall',
+                      return_value=[(MagicMock(path=Path('/x')), 'busy')]), \
+                patch('ytdlp_app.gui.messagebox.showerror') as err, \
+                patch.object(app, '_on_close') as close:
+            self.assertFalse(app._run_uninstall(True, trash=lambda p: None))
+        err.assert_called_once()
+        close.assert_not_called()
 
     def test_navigation_retains_search_and_rows(self):
         app = self.app

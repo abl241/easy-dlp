@@ -41,6 +41,7 @@ _DEFAULTS: dict[str, Any] = {
 
     # Optional cookies file
     "cookies_path": "",
+    "cookies_prompted": False,      # first-launch cookie prompt shown
     "verbose": False,
 
     # Music tab
