@@ -4,6 +4,7 @@ deno>=2.6.6
 customtkinter>=5.2.2
 Pillow>=10.0.0
 mutagen>=1.47.0
+imageio-ffmpeg>=0.5.1
 spotifyscraper>=3.0
 pyobjc-framework-Cocoa>=10.0; sys_platform == "darwin"
 shazamio==0.8.1

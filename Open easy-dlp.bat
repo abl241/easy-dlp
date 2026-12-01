@@ -26,14 +26,19 @@ if not exist ".venv\Scripts\python.exe" (
     pause
     exit /b 1
   )
+)
+
+REM Setup finishes by writing this marker, so an interrupted install resumes.
+if not exist ".venv\.easy-dlp-ready" (
   echo Installing dependencies...
   ".venv\Scripts\python.exe" -m pip install --upgrade pip
   ".venv\Scripts\python.exe" -m pip install -r requirements.txt
   if errorlevel 1 (
-    echo Failed to install dependencies.
+    echo Failed to install dependencies. Check your internet connection and try again.
     pause
     exit /b 1
   )
+  echo ready> ".venv\.easy-dlp-ready"
   echo.
 )
 

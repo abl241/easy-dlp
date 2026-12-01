@@ -1503,7 +1503,7 @@ class App(ctk.CTk):
         about_lines = [
             f"easy-dlp   {__version__}",
             f"yt-dlp      {ytv}",
-            f"ffmpeg      {ff or '(not found — install via brew install ffmpeg)'}",
+            f"ffmpeg      {ff or '(not found — run ./run.sh --setup)'}",
             f"Settings    {self.settings.path}",
             f"Data dir    {_config_dir()}",
         ]
@@ -4714,8 +4714,9 @@ class App(ctk.CTk):
                 "ffmpeg not found",
                 "Could not find an ffmpeg binary on PATH or in common install "
                 "locations. Downloads and thumbnail embedding will fail.\n\n"
-                "Install ffmpeg (macOS: `brew install ffmpeg`) or set the "
-                "FFMPEG_BINARY environment variable to its full path.",
+                "Run setup again (./run.sh --setup in the easy-dlp folder) to "
+                "install the bundled ffmpeg, or set the FFMPEG_BINARY "
+                "environment variable to an ffmpeg binary.",
             )
             self._set_status("ffmpeg not found — features will not work.")
 

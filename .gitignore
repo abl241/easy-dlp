@@ -11,11 +11,12 @@ __pycache__/
 .installed.cfg
 *.egg
 
-### Virtualenvs ###
+### Virtualenvs / setup downloads ###
 .venv/
 venv/
 env/
 ENV/
+.tools/
 
 ### Build / packaging output ###
 build/

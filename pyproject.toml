@@ -10,6 +10,7 @@ dependencies = [
     "customtkinter>=5.2.2",
     "Pillow>=10.0.0",
     "mutagen>=1.47.0",
+    "imageio-ffmpeg>=0.5.1",
     "spotifyscraper>=3.0",
     "shazamio==0.8.1",
     'pyobjc-framework-AVFoundation>=10.0; sys_platform == "darwin"',

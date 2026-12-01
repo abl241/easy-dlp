@@ -125,7 +125,41 @@ def find_ffmpeg() -> Path | None:
         if p.is_file() and os.access(p, os.X_OK):
             return p
 
-    return None
+    return _pip_ffmpeg()
+
+
+def _pip_ffmpeg() -> Path | None:
+    """Fallback: the static ffmpeg shipped in the ``imageio-ffmpeg`` wheel.
+
+    Its binary has a versioned filename (e.g. ``ffmpeg-macos-aarch64-v7.1``),
+    but yt-dlp's ``ffmpeg_location`` only accepts files named ``ffmpeg``. Link
+    (or copy, on Windows) it into ``.tools/ffmpeg/`` under the expected name.
+    """
+    try:
+        import imageio_ffmpeg  # type: ignore[import-not-found]
+
+        source = Path(imageio_ffmpeg.get_ffmpeg_exe())
+    except Exception:
+        return None
+    if not source.is_file():
+        return None
+    name = "ffmpeg.exe" if sys.platform == "win32" else "ffmpeg"
+    target = project_root() / ".tools" / "ffmpeg" / name
+    try:
+        if target.is_symlink() or target.exists():
+            if target.resolve() == source.resolve() or (
+                not target.is_symlink() and target.stat().st_size == source.stat().st_size
+            ):
+                return target
+            target.unlink()
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if sys.platform == "win32":
+            shutil.copy2(source, target)
+        else:
+            target.symlink_to(source)
+        return target
+    except OSError:
+        return source
 
 
 def ffmpeg_dir() -> str | None:

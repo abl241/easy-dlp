@@ -1,8 +1,25 @@
 #!/bin/bash
-# Use Terminal's Desktop/Documents access and share the Finder launcher lifecycle.
+# Opens easy-dlp in a Terminal window (setup progress and errors stay visible;
+# the window closes itself once the app is running).
 set -euo pipefail
-PROJECT_ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
-exec osascript - "$PROJECT_ROOT/Open easy-dlp.command" <<'APPLESCRIPT'
+HERE="$(cd "$(dirname "$0")/.." && pwd)"
+if [[ -f "$HERE/Resources/project_root" ]]; then
+  # Copy installed by install.sh into ~/Applications.
+  PROJECT_ROOT="$(head -n 1 "$HERE/Resources/project_root")"
+else
+  # The .app inside the project folder.
+  PROJECT_ROOT="$(cd "$HERE/../.." && pwd)"
+fi
+LAUNCHER="$PROJECT_ROOT/Open easy-dlp.command"
+
+if [[ ! -f "$LAUNCHER" ]]; then
+  osascript -e "display dialog \"easy-dlp could not find its files at:\n$PROJECT_ROOT\n\nReinstall it with the command in the README.\" buttons {\"OK\"} default button \"OK\" with title \"easy-dlp\" with icon stop" >/dev/null
+  exit 1
+fi
+
+# Run through Terminal so it inherits Terminal's folder access (Desktop,
+# Documents, Downloads) and quarantine flags on the project don't block it.
+exec osascript - "$LAUNCHER" <<'APPLESCRIPT'
 on run argv
     tell application "Terminal"
         activate

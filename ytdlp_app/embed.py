@@ -135,7 +135,7 @@ def embed_single(
     video, thumb, out_dir = Path(video), Path(thumb), Path(out_dir)
     ffmpeg_bin = find_ffmpeg()
     if not ffmpeg_bin:
-        progress("ffmpeg not found. Install it (macOS: brew install ffmpeg) "
+        progress("ffmpeg not found. Run ./run.sh --setup to install it "
                  "or set FFMPEG_BINARY.")
         return EmbedResult(0, 1, out_dir)
     if not video.is_file():
@@ -169,7 +169,7 @@ def embed_folder(
     video_dir, thumb_dir, out_dir = Path(video_dir), Path(thumb_dir), Path(out_dir)
     ffmpeg_bin = find_ffmpeg()
     if not ffmpeg_bin:
-        progress("ffmpeg not found. Install it (macOS: brew install ffmpeg) "
+        progress("ffmpeg not found. Run ./run.sh --setup to install it "
                  "or set FFMPEG_BINARY.")
         return EmbedResult(0, 0, out_dir)
     if not thumb_dir.is_dir():

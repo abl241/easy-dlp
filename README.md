@@ -21,52 +21,60 @@ Spotify links supply track information; easy-dlp finds matching recordings on Yo
 
 ## Get started
 
-**One-time setup is required.** The included app icon is a launcher, not a self-contained installer. After installing the requirements, you can open the app by double-clicking.
+### macOS (recommended: one command)
 
-### macOS
+Open **Terminal** (press Cmd-Space, type `Terminal`, press Return), paste this line, and press Return:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/abl241/easy-dlp/main/install.sh | bash
+```
+
+That's it. No Homebrew, Python, or FFmpeg install is needed: the installer downloads easy-dlp to `~/easy-dlp`, sets up its own private copy of Python and FFmpeg inside that folder, adds **easy-dlp** to your Applications folder, and opens it. Setup takes a minute or two; leave the Terminal window open until it says **Done!**
+
+Afterward, open easy-dlp from Spotlight, Launchpad, or **Applications** like any other app. Run the same command again any time to update; your settings are kept. To uninstall, delete `~/easy-dlp` and `~/Applications/easy-dlp.app`.
+
+If setup is interrupted (window closed, Wi-Fi dropped), just open easy-dlp again and it picks up where it left off.
+
+<details>
+<summary><strong>macOS: install from the ZIP instead</strong></summary>
 
 1. [Download the project ZIP](https://github.com/abl241/easy-dlp/archive/refs/heads/main.zip) and unzip it.
-2. Install [Homebrew](https://brew.sh/) if you do not already have it. Open **Terminal** and paste:
+2. Double-click **easy-dlp.app** in the folder (Finder may show it as **easy-dlp**).
+3. macOS will say it **can't verify the developer** and won't open it. This happens with any app that hasn't been through Apple's paid notarization; the one-command install above avoids it. To allow it once:
+   1. Click **Done** (not *Move to Trash*).
+   2. Open **System Settings → Privacy & Security** and scroll down to **Security**.
+   3. Next to *"easy-dlp" was blocked to protect your Mac*, click **Open Anyway**, then enter your password.
+   4. Double-click **easy-dlp.app** again and choose **Open Anyway**.
 
-   ```sh
-   brew install python@3.12 python-tk@3.12 ffmpeg
-   ```
+   On macOS 14 or earlier, you can instead Control-click the app, choose **Open**, then **Open**.
+4. If asked, allow easy-dlp to control **Terminal**; it uses a Terminal window to show setup progress.
+5. Leave the Terminal window open until the app appears. The first launch downloads Python, FFmpeg, and the app's packages; later launches are fast.
 
-3. Open the downloaded folder and double-click **easy-dlp.app** (Finder may show it as **easy-dlp**). If that does not open, try **Open easy-dlp.command**.
-4. Wait for the first launch to install the app's supporting packages. Later launches reuse them.
+You only have to allow it once: the first launch clears the warning for the rest of the folder. For a Desktop shortcut, double-click **Add easy-dlp to Desktop.command**. Keep the project folder where it is after setup.
 
-Keep the app icon inside the project folder. For a convenient shortcut, double-click **Add easy-dlp to Desktop.command**.
+</details>
 
 <details>
 <summary><strong>Windows setup</strong></summary>
 
 1. Install **Python 3.10 or newer** from [python.org](https://www.python.org/downloads/windows/). Enable **Add python.exe to PATH** and keep **tcl/tk and IDLE** selected.
-2. Install [FFmpeg](https://www.gyan.dev/ffmpeg/builds/). Extract the download and add its `bin` folder to your Windows **Path** environment variable. FFmpeg handles audio and video conversion.
-3. [Download the project ZIP](https://github.com/abl241/easy-dlp/archive/refs/heads/main.zip), unzip it, and double-click **Open easy-dlp.bat**.
-4. Wait for first-launch setup to finish.
+2. [Download the project ZIP](https://github.com/abl241/easy-dlp/archive/refs/heads/main.zip), unzip it, and double-click **Open easy-dlp.bat**. If Windows SmartScreen appears, choose **More info → Run anyway**.
+3. Wait for first-launch setup to finish. FFmpeg is installed automatically. If setup is interrupted, run the file again to resume.
 
 The Music app integration and live microphone/computer-audio identification are macOS features. File and YouTube-link identification are available on other platforms.
 
 </details>
 
 <details>
-<summary><strong>Linux setup (Ubuntu / Debian)</strong></summary>
+<summary><strong>Linux setup</strong></summary>
 
-Install the requirements:
-
-```sh
-sudo apt update
-sudo apt install python3 python3-venv python3-tk ffmpeg
-```
-
-Download and unzip the project. Open a terminal in that folder and run:
+Run the same one-line installer in a terminal:
 
 ```sh
-chmod +x run.sh
-./run.sh
+curl -fsSL https://raw.githubusercontent.com/abl241/easy-dlp/main/install.sh | bash
 ```
 
-Python 3.10 or newer is required. The launcher installs the remaining packages on first use.
+Then start the app with `~/easy-dlp/run.sh`. Python and FFmpeg are set up automatically. If the window fails to open, install your distribution's Tk libraries (Ubuntu/Debian: `sudo apt install python3-tk`).
 
 </details>
 
@@ -113,11 +121,12 @@ Open **Video**, search or paste a YouTube link, and choose your formats: **Audio
 
 ## Need help?
 
-- **The app will not open:** confirm Python includes tkinter and FFmpeg is installed. On macOS, use **Open easy-dlp.command** to see startup errors. In the project folder, `./run.sh --doctor` prints setup diagnostics.
-- **Updating from an older version:** get the latest project files, then run `./run.sh --update` from the project folder on macOS/Linux. On Windows, run `.venv\Scripts\python.exe -m pip install --upgrade -r requirements.txt`. Restart the app afterward.
+- **macOS says it can't verify the developer:** see step 3 of *install from the ZIP* above, or use the one-command install, which doesn't trigger the warning.
+- **Setup stopped partway, or an error like "No module named tkinter" / "customtkinter":** open easy-dlp again; setup resumes automatically. If that doesn't fix it, rebuild the environment from scratch in Terminal: `~/easy-dlp/run.sh --reset` (or `./run.sh --reset` from the project folder). `./run.sh --doctor` prints setup diagnostics.
+- **Updating:** re-run the install command. If you installed from the ZIP, download the latest ZIP over the old folder; new packages install automatically on next launch. On Windows, run `.venv\Scripts\python.exe -m pip install --upgrade -r requirements.txt`.
 - **A song is the wrong version:** use **Change** to choose another YouTube match. Preview the selected source to check live, studio, or alternate recordings.
 - **YouTube asks you to sign in:** Settings accepts an optional Netscape-format cookies file. Cookies contain login information; keep them private and never commit or share them.
-- **Recording or Music access fails on Mac:** check **System Settings → Privacy & Security** for Microphone, Screen & System Audio Recording, or Automation access as appropriate. The launcher may appear as Python or Terminal. Restart after changing permissions.
+- **Recording or Music access fails on Mac:** check **System Settings → Privacy & Security** for Microphone, Screen & System Audio Recording, or Automation access as appropriate. The app may appear as Python or Terminal in those lists. Restart after changing permissions.
 - **No artwork, lyrics, preview, or recommendations:** availability varies by song and service. Missing metadata does not mean your downloaded audio is broken.
 
 ## Engineering highlights
@@ -140,13 +149,10 @@ See [pipeline design and benchmark methodology](docs/PERFORMANCE.md) and [UI arc
 ```sh
 git clone https://github.com/abl241/easy-dlp.git
 cd easy-dlp
-python3.12 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-python main.py
+./run.sh            # sets up .venv (Python, packages, ffmpeg) and launches
 ```
 
-On Windows, activate with `.venv\Scripts\activate`. Install FFmpeg separately. Using `requirements.txt` also installs the JavaScript runtime/helper packages used by yt-dlp.
+`run.sh` uses [uv](https://docs.astral.sh/uv/) (downloaded into `.tools/`) to fetch a standalone Python 3.12 with tkinter, so no system Python is needed. A system FFmpeg on PATH is preferred; otherwise the static binary from `imageio-ffmpeg` is used. `requirements.txt` also installs the JavaScript runtime/helper packages used by yt-dlp. Activate the environment with `source .venv/bin/activate` (Windows: `.venv\Scripts\activate`) to run tests.
 
 Run the suite with a graphical desktop session (native UI tests create windows):
 
